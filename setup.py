@@ -17,7 +17,7 @@ setup(
     zip_safe=True,
     platforms='any',
     install_requires=[
-        'aiohttp',
+        'aiohttp>=3.14.0',
         'lxml',
       ],
     classifiers=[

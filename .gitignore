@@ -1,8 +1,11 @@
 *.code-workspace
 *.egg-info
 *.pyc
+/build
 /dist
+__pycache__/
 /.vscode
 /lixo.py
 /teste.py
 /venv
+/.venv

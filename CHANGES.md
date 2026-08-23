@@ -1,3 +1,6 @@
+# 0.4.0 (2026-08-23)
+Bump dependencies
+
 # 0.3.0 (2021-04-13)
 Serialize HTTP requests by spacing 100ms
 

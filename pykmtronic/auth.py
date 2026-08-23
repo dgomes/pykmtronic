@@ -1,6 +1,7 @@
 import asyncio
 from aiohttp import ClientSession, ClientResponse, encode_basic_auth
 
+
 class Auth:
     """Class to make authenticated requests."""
 
@@ -14,9 +15,10 @@ class Auth:
     async def request(self, path: str) -> ClientResponse:
         """Make a request."""
         async with self.lock:
-            return await self.websession.request(
+            response = await self.websession.request(
                 "GET",
                 f"{self.host}/{path}",
                 headers={"Authorization": self._auth_header},
             )
             await asyncio.sleep(0.1)
+            return response

@@ -1,6 +1,9 @@
-.PHONY: build check-dist clean release-check
+.PHONY: build check-dist clean release-check test
 
 PYTHON ?= .venv/bin/python
+
+test:
+	$(PYTHON) -m pytest
 
 build:
 	$(PYTHON) -m build
@@ -11,4 +14,4 @@ check-dist:
 clean:
 	rm -rf build dist *.egg-info
 
-release-check: clean build check-dist
+release-check: clean test build check-dist

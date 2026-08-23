@@ -18,7 +18,8 @@ Use the project virtualenv for release tooling:
 
 ```console
 python3 -m venv .venv
-.venv/bin/pip install -e ".[release]"
+.venv/bin/pip install -e ".[release,test]"
+.venv/bin/python -m pytest
 .venv/bin/python -m build
 .venv/bin/python -m twine check dist/*
 ```

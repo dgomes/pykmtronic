@@ -2,15 +2,12 @@
 import asyncio
 import logging
 
-from aiohttp import ClientResponseError
+from aiohttp import ClientError, ClientResponseError
 from lxml import etree
 
 from pykmtronic.auth import Auth
 
 logger = logging.getLogger(__name__)
-
-STATUS_CHECKS = 3
-STATUS_CHECK_INTERVAL = 0.5
 
 
 class Relay:
@@ -20,6 +17,7 @@ class Relay:
         """Relay constructor."""
         self._relay = number
         self.auth = auth
+        self._status_check = None
         self.is_energised = status  # True means energised/ON
 
     @property
@@ -47,12 +45,26 @@ class Relay:
         response_xml = etree.fromstring(await resp.text())
         return response_xml.findtext(f"relay{self._relay}") == "1"
 
+    async def _check_status(self):
+        """Update the state with the one reported by the device."""
+        try:
+            self.is_energised = await self._read_status()
+        except (ClientError, asyncio.TimeoutError, etree.XMLSyntaxError) as err:
+            logger.warning(f"Could not check the state of relay{self._relay}: {err!r}")
+
+    def _cancel_status_check(self):
+        """Stop a running check, a new command makes it obsolete."""
+        if self._status_check is not None:
+            self._status_check.cancel()
+            self._status_check = None
+
     async def _switch(self, energise: bool):
         """Switch the relay.
 
         Some devices execute the command but answer it with 404. In that case the
-        state reported by the device decides whether the command succeeded.
+        state is read from the device in the background.
         """
+        self._cancel_status_check()
         command = f"FF{self._relay:02}{energise:02}"
         logger.debug(f"Sending ... {command}")
         resp = await self.auth.request(command)
@@ -61,12 +73,8 @@ class Relay:
         except ClientResponseError as err:
             if err.status != 404:
                 raise
-            for _ in range(STATUS_CHECKS):
-                if await self._read_status() is energise:
-                    break
-                await asyncio.sleep(STATUS_CHECK_INTERVAL)
-            else:
-                raise
+            self._cancel_status_check()
+            self._status_check = asyncio.create_task(self._check_status())
         self.is_energised = energise
 
     async def energise(self):
@@ -79,6 +87,7 @@ class Relay:
 
     async def toggle(self):
         """Toggle the relay."""
+        self._cancel_status_check()
         logger.debug(f"Calling relays.cgi?relay={self._relay}")
         resp = await self.auth.request(f"relays.cgi?relay={self._relay}")
         resp.raise_for_status()

@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from aiohttp import ClientResponseError
+from aiohttp import ClientConnectionError, ClientResponseError
 
 from pykmtronic.relay import Relay
 
@@ -42,10 +42,9 @@ async def test_relay_commands_call_expected_paths_and_update_state():
 class FakeDevice:
     """Device that answers switch commands with an error status."""
 
-    def __init__(self, status, switches=True, outdated=0):
+    def __init__(self, status, switches=True):
         self.status = status
         self.switches = switches
-        self.outdated = outdated  # status requests that show the old state
         self.energised = False
         self.requests = []
 
@@ -53,12 +52,8 @@ class FakeDevice:
         self.requests.append(path)
         response = Mock()
         if path == "status.xml":
-            shown = self.energised
-            if self.outdated:
-                self.outdated -= 1
-                shown = not shown
             response.text = AsyncMock(
-                return_value=f"<response><relay0>0</relay0><relay2>{shown:d}</relay2></response>"
+                return_value=f"<response><relay0>0</relay0><relay2>{self.energised:d}</relay2></response>"
             )
             return response
         if self.switches:
@@ -69,38 +64,50 @@ class FakeDevice:
         return response
 
 
-@pytest.fixture(autouse=True)
-def no_wait(monkeypatch):
-    monkeypatch.setattr("pykmtronic.relay.STATUS_CHECK_INTERVAL", 0)
-
-
-async def test_404_is_accepted_when_the_relay_switched():
+async def test_404_does_not_wait_for_the_status_check():
     device = FakeDevice(404)
     relay = Relay(2, False, device)
 
     await relay.energise()
-    assert relay.is_energised is True
-
-    await relay.de_energise()
-    assert relay.is_energised is False
-    assert device.requests == ["FF0201", "status.xml", "FF0200", "status.xml"]
-
-
-async def test_404_waits_for_the_device_to_report_the_new_state():
-    relay = Relay(2, False, FakeDevice(404, outdated=2))
-
-    await relay.energise()
 
     assert relay.is_energised is True
+    assert device.requests == ["FF0201"]
+
+    await relay._status_check
+    assert relay.is_energised is True
+    assert device.requests == ["FF0201", "status.xml"]
 
 
-async def test_404_is_raised_when_the_relay_did_not_switch():
+async def test_404_state_is_corrected_when_the_relay_did_not_switch():
     relay = Relay(2, False, FakeDevice(404, switches=False))
 
-    with pytest.raises(ClientResponseError):
-        await relay.energise()
+    await relay.energise()
+    await relay._status_check
 
     assert relay.is_energised is False
+
+
+async def test_new_command_cancels_the_status_check():
+    relay = Relay(2, False, FakeDevice(404))
+
+    await relay.energise()
+    first_check = relay._status_check
+    await relay.de_energise()
+    await relay._status_check
+
+    assert first_check.cancelled()
+    assert relay.is_energised is False
+
+
+async def test_failed_status_check_is_logged(caplog):
+    device = FakeDevice(404)
+    relay = Relay(2, False, device)
+
+    await relay.energise()
+    device.request = AsyncMock(side_effect=ClientConnectionError)
+    await relay._status_check
+
+    assert "Could not check the state of relay2" in caplog.text
 
 
 async def test_other_errors_are_raised_without_checking_the_state():
